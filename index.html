@@ -388,7 +388,7 @@ $('#entry').addEventListener('submit', async e => {
     const wasEdit = !!editId;
     await saveRow(body, editId, photoNew);
     msg(wasEdit ? '수정했어요.' : `추가했어요 · ${dshort(body.date)} ${body.time} ${won(body.amount)}원`);
-    resetForm(true); $('#place').focus();
+    resetForm(false); document.activeElement?.blur();
   } catch (err){ msg(errText(err), true); }
   btn.disabled = false;
 });
