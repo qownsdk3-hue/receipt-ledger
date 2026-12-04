@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>영수증 증빙 장부</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* VOICE: 차분하고 정확한 회계 장부 — 함께 보는 증빙 기록
+   IDEA: 감열지 영수증 묶음. 날짜별로 한 장씩 끊어지는 영수증 롤
+   PICTURE: 상단의 예산 게이지(남은 금액 크게) + 날짜별 영수증 리스트
+   COLOUR and TYPE: 흰 종이, 먹색 잉크, 귤색 포인트 / IBM Plex Sans KR, 숫자는 tabular
+   LAYOUT: 예산 밴드 → 좌측 입력 폼, 우측 정리된 장부(모바일은 세로로) */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#121314);--paper:light-dark(#fff,#1c1d1f);--ink:light-dark(#17181a,#ecebe7);--mute:light-dark(#6b6d70,#a3a4a6);--line:light-dark(#e3e3de,#2e3033);--acc:light-dark(#e8590c,#ff8a3d);--accbg:light-dark(#fff1e8,#3a2414);--bad:light-dark(#c92a2a,#ff6b6b);--ok:light-dark(#2b8a3e,#69db7c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(4vw,16px)}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--ink);color:var(--paper);padding:clamp(24px,4vw,48px) 0 clamp(28px,4vw,52px)}
+.top h1{font-size:clamp(28px,4vw,44px);line-height:1.08;margin:0 0 6px;font-weight:700;text-wrap:balance}
+.top p.sub{margin:0 0 22px;color:color-mix(in srgb,var(--paper) 70%,transparent);font-size:15px}
+.stat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.stat div{border-top:1px solid color-mix(in srgb,var(--paper) 25%,transparent);padding-top:10px}
+.stat span{display:block;font-size:14px;color:color-mix(in srgb,var(--paper) 70%,transparent)}
+.stat b{font-size:clamp(20px,3.4vw,34px);font-weight:700;line-height:1.2}
+.stat .left b{color:var(--acc)}
+.bar{height:14px;border-radius:7px;background:color-mix(in srgb,var(--paper) 15%,transparent);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--acc);border-radius:7px;transition:width .5s}
+.bar.over i{background:var(--bad)}
+.barlbl{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:14px;color:color-mix(in srgb,var(--paper) 72%,transparent)}
+.editb{background:none;border:1px solid color-mix(in srgb,var(--paper) 35%,transparent);border-radius:6px;padding:2px 10px;font-size:13px;min-height:30px}
+#budgetEdit{display:none;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap}
+#budgetEdit input{background:var(--paper);color:var(--ink);border:0;border-radius:8px;padding:8px 12px;font-size:16px;width:180px}
+#budgetEdit button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:8px 14px;min-height:40px}
+@media(max-width:600px){.stat{grid-template-columns:1fr 1fr}.stat .left{grid-column:1/-1;order:-1}}
+</style>
+<header class="top">
+  <div class="wrap">
+    <h1>영수증 증빙 장부</h1>
+    <p class="sub" id="status">불러오는 중…</p>
+    <div class="stat">
+      <div><span>총 예산</span><b class="num" id="sBudget">3,830,400원</b></div>
+      <div><span>사용 합계</span><b class="num" id="sUsed">0원</b></div>
+      <div class="left"><span>남은 예산</span><b class="num" id="sLeft">3,830,400원</b></div>
+    </div>
+    <div class="bar" id="bar"><i></i></div>
+    <div class="barlbl"><span id="pct">0% 사용 · 0건</span><span style="display:flex;gap:6px;flex-wrap:wrap"><button class="editb" id="shareLink" type="button">공유 링크 복사</button><button class="editb" id="editBudget" type="button">예산 수정</button></span></div>
+    <form id="budgetEdit"><input id="budgetIn" inputmode="numeric" aria-label="총 예산(원)"><button type="submit">저장</button><button type="button" id="budgetCancel" style="background:transparent;border:1px solid currentColor">취소</button></form>
+  </div>
+</header>
+
+<style>
+main.wrap{display:grid;grid-template-columns:360px minmax(0,1fr);gap:28px;padding-top:28px;padding-bottom:60px;align-items:start}
+@media(max-width:860px){main.wrap{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h2{font-size:20px;margin:0 0 14px}
+form.entry{position:sticky;top:16px}
+@media(max-width:860px){form.entry{position:static}}
+.f{margin-bottom:14px}
+.f label{display:block;font-size:14px;font-weight:500;margin-bottom:5px}
+.f label em{font-style:normal;color:var(--acc)}
+.f input{width:100%;min-height:46px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px}
+.f small{display:block;color:var(--mute);font-size:13px;margin-top:4px}
+.two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.btns{display:flex;gap:8px}
+.primary{flex:1;background:var(--acc);color:#fff;border:0;border-radius:10px;min-height:48px;font-weight:700;font-size:16px}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 16px}
+#formMsg{min-height:20px;font-size:14px;margin:10px 0 0;color:var(--mute)}
+#formMsg.err{color:var(--bad)}
+.ro{display:none;color:var(--mute);font-size:15px}
+.photo{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.pick{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 16px;border:1px dashed var(--acc);color:var(--acc);border-radius:10px;font-weight:500;cursor:pointer}
+.pick input{position:absolute;width:1px;height:1px;opacity:0}
+.pick:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+#prev{display:none;align-items:center;gap:10px}
+#prev img{width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+#prev button{background:none;border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 10px;font-size:13px}
+.note{font-size:13px;color:var(--mute);margin:14px 0 0}
+</style>
+<main class="wrap">
+  <div>
+    <form class="card entry" id="entry" novalidate>
+      <h2 id="formTitle">영수증 입력</h2>
+      <div class="f"><label for="by">입력자 이름</label><input id="by" maxlength="20" placeholder="예: 배준아" autocomplete="name"><small>한 번 적으면 이 기기에서 기억해요.</small></div>
+      <div class="f two">
+        <div><label for="date">일자 <em>*</em></label><input type="date" id="date" required></div>
+        <div><label for="time">구매시간 <em>*</em></label><input type="time" id="time" required></div>
+      </div>
+      <div class="f"><label for="place">사용처 <em>*</em></label><input id="place" maxlength="60" placeholder="예: 성산 하나로마트" required></div>
+      <div class="f"><label for="amount">사용금액(원) <em>*</em></label><input id="amount" inputmode="numeric" placeholder="예: 12,000" required></div>
+      <div class="f"><label for="desc">사용내역 <em>*</em></label><input id="desc" maxlength="80" placeholder="예: 아이들 간식 구입" required>
+        <small>택시는 ‘지역센터→숙소 이동’처럼 출발→도착으로 적어 주세요.</small></div>
+      <div class="f"><label>영수증 사진</label>
+        <div class="photo"><label class="pick"><input type="file" id="photo" accept="image/*">사진 선택·촬영</label>
+          <div id="prev"><img alt="첨부한 영수증 미리보기"><button type="button" id="photoDel">사진 빼기</button></div></div>
+        <small id="photoMsg">글자가 읽히는 크기로 자동으로 줄여서 저장해요.</small></div>
+      <div class="btns"><button class="primary" type="submit" id="submitBtn">추가하기</button><button class="ghost" type="button" id="cancelEdit" hidden>취소</button></div>
+      <p id="formMsg" role="status"></p>
+      <p class="note">링크를 받은 사람은 모두 같은 장부를 보고 입력할 수 있어요. 누가 입력해도 모든 사람 화면에 바로 반영돼요.</p>
+    </form>
+  </div>
+
+<style>
+.listhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.listhead h2{font-size:24px;margin:0}
+.copy{display:flex;gap:8px;flex-wrap:wrap}
+.copy button{border:1px solid var(--ink);background:var(--paper);border-radius:10px;min-height:44px;padding:0 14px;font-weight:500}
+.copy button.on{background:var(--ink);color:var(--paper)}
+.day{background:var(--paper);border:1px solid var(--line);border-radius:14px;margin-bottom:16px;overflow:hidden;position:relative}
+.day::after{content:"";position:absolute;left:0;right:0;bottom:0;height:6px;background:radial-gradient(circle at 6px 6px,var(--bg) 4px,transparent 4.5px) 0 0/12px 12px repeat-x}
+.day header{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px dashed var(--line);background:var(--accbg)}
+.day h3{margin:0;font-size:17px}
+.day header span{color:var(--mute);font-size:14px}
+.day header b{color:var(--ink)}
+.day ol{list-style:none;margin:0;padding:4px 0 10px}
+.row{display:grid;grid-template-columns:62px minmax(0,1fr) auto auto;gap:4px 14px;align-items:baseline;padding:12px 18px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row time{font-weight:700;font-size:17px}
+.row .mid b{display:block;font-weight:500}
+.row .mid span{display:block;color:var(--mute);font-size:15px}
+.row .mid small{display:block;color:var(--mute);font-size:13px}
+.row .amt{font-size:17px;text-align:right}
+.act{display:flex;gap:4px}
+.act button{background:none;border:1px solid transparent;border-radius:8px;min-height:36px;padding:0 8px;font-size:13px;color:var(--mute)}
+.act button:hover{border-color:var(--line);color:var(--ink)}
+.act button.sure{color:#fff;background:var(--bad)}
+@media(max-width:600px){.row{grid-template-columns:52px minmax(0,1fr) auto}.act{grid-column:2/-1;justify-content:flex-end}}
+.empty{text-align:center;padding:48px 20px;color:var(--mute)}
+.empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:4px}
+#out{display:none;width:100%;min-height:180px;margin-bottom:14px;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--paper);font:14px/1.5 ui-monospace,monospace}
+#copyMsg{font-size:14px;color:var(--ok);min-height:20px;margin:0 0 10px}
+#hwpArea{display:none;background:#fff;color:#000;border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px;overflow-x:auto}
+#hwpArea img{max-width:240px;height:auto}
+.act button.ph{color:var(--acc);border-color:var(--acc)}
+#lb{position:fixed;inset:0;background:rgba(0,0,0,.82);display:none;align-items:center;justify-content:center;padding:56px 16px 16px;z-index:10}
+#lb.on{display:flex}
+#lb img{max-width:100%;max-height:100%;border-radius:8px;background:#fff}
+#lb p{color:#fff;margin:0}
+#lb button{position:absolute;top:10px;right:12px;background:#fff;color:#111;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:700}
+</style>
+  <section aria-label="정리된 증빙 내역">
+    <div class="listhead">
+      <h2>정리된 내역</h2>
+      <div class="copy">
+        <button type="button" id="copyTable">엑셀·시트용 복사</button>
+        <button type="button" id="copyText">텍스트로 복사</button>
+        <button type="button" id="copyHwp" class="on">한글용 복사(사진 포함)</button>
+      </div>
+    </div>
+    <p id="copyMsg" role="status"></p>
+    <textarea id="out" readonly aria-label="복사할 내용"></textarea>
+    <div id="hwpArea" aria-label="한글에 붙여넣을 표"></div>
+    <div id="list"><div class="day empty"><b>아직 입력된 영수증이 없어요</b>왼쪽에서 첫 영수증을 입력하면 날짜·시간 순서로 정리됩니다.</div></div>
+  </section>
+</main>
+
+<style>
+#gate{position:fixed;inset:0;background:var(--bg);z-index:20;display:none;align-items:center;justify-content:center;padding:16px}
+#gate.on{display:flex}
+#gate .card{max-width:420px;width:100%}
+#gate p{color:var(--mute);margin:0 0 16px}
+#gate .or{text-align:center;color:var(--mute);font-size:14px;margin:14px 0}
+#gate input{width:100%;min-height:46px;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px 12px;font-size:16px;margin-bottom:8px}
+#gateMsg{color:var(--bad);font-size:14px;min-height:20px;margin:8px 0 0}
+</style>
+<div id="gate" role="dialog" aria-modal="true" aria-label="장부 연결"><div class="card">
+  <h2>영수증 장부 연결</h2>
+  <p>함께 쓸 장부를 새로 만들거나, 받은 장부 코드를 입력하세요. 받은 링크로 들어오면 자동으로 연결돼요.</p>
+  <button class="primary" type="button" id="gateNew" style="width:100%">새 장부 만들기</button>
+  <div class="or">또는</div>
+  <form id="gateJoin"><input id="gateCode" placeholder="장부 코드 (예: k7m2p9xq4t)" autocomplete="off" autocapitalize="off"><button class="ghost" type="submit" style="width:100%">이 코드로 연결</button></form>
+  <p id="gateMsg" role="status"></p>
+</div></div>
+<div id="lb" role="dialog" aria-modal="true" aria-label="영수증 사진"><button type="button" id="lbClose">닫기</button><img alt="영수증 사진" hidden><p id="lbMsg">불러오는 중…</p></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, doc, onSnapshot, setDoc, getDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+/* Firebase 설정값 (웹앱 공개용 값) */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCf_6KXW3Q8NZmSddtwLfhoZlo7-cGZIZU",
+  authDomain: "hwcheck-note.firebaseapp.com",
+  projectId: "hwcheck-note",
+  storageBucket: "hwcheck-note.firebasestorage.app",
+  messagingSenderId: "879433884466",
+  appId: "1:879433884466:web:52f035a93cbc5c26dcad2b"
+};
+const DEFAULT_BUDGET = 3830400;
+
+const LS = 'receipt-ledger-local';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const won = n => Math.round(n).toLocaleString('ko-KR');
+const DOW = '일월화수목금토';
+const pad = n => String(n).padStart(2, '0');
+const today = () => { const t = new Date(); return `${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`; };
+const dlabel = d => { const [y,m,dd] = d.split('-').map(Number); return `${y}.${pad(m)}.${pad(dd)} (${DOW[new Date(y,m-1,dd).getDay()]})`; };
+const dshort = d => d.replaceAll('-', '.');
+const digits = s => Number(String(s).replace(/[^\d]/g, '')) || 0;
+
+const SERVER = !!FIREBASE_CONFIG;
+let fs = null, code = null;
+const errText = e => {
+  const c = e && e.code || '';
+  if (c.includes('permission-denied')) return '저장이 거절됐어요. 사진이 너무 크거나 입력값이 올바르지 않아요.';
+  if (c.includes('unavailable')) return '인터넷 연결을 확인해 주세요.';
+  return '저장하지 못했어요. 잠시 후 다시 시도해 주세요.';
+};
+const gRef = () => doc(fs, 'receiptGroups', code);
+const rCol = () => collection(fs, 'receiptGroups', code, 'receipts');
+const pRef = id => doc(fs, 'receiptGroups', code, 'photos', id);
+let rows = [], budget = DEFAULT_BUDGET, editId = null, sureId = null, photoNew;
+const photoCache = {};
+
+const valid = r => r && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && /^\d{2}:\d{2}$/.test(r.time) && Number.isFinite(Number(r.amount));
+const sorted = () => rows.filter(valid).slice().sort((a,b) => (a.date+a.time).localeCompare(b.date+b.time) || (Number(a.created)||0) - (Number(b.created)||0));
+function setStatus(t){ $('#status').textContent = t; }
+
+function render(){
+  const list = sorted();
+  const used = list.reduce((s,r) => s + Number(r.amount), 0);
+  const left = budget - used;
+  $('#sBudget').textContent = won(budget) + '원';
+  $('#sUsed').textContent = won(used) + '원';
+  $('#sLeft').textContent = (left < 0 ? '−' : '') + won(Math.abs(left)) + '원';
+  const p = budget > 0 ? used / budget * 100 : 0;
+  $('#bar i').style.width = Math.min(100, p) + '%';
+  $('#bar').classList.toggle('over', left < 0);
+  $('#pct').textContent = `${p.toFixed(1)}% 사용 · ${list.length}건` + (left < 0 ? ' · 예산 초과' : '');
+  if (!list.length){
+    $('#list').innerHTML = '<div class="day empty"><b>아직 입력된 영수증이 없어요</b>첫 영수증을 입력하면 날짜·시간 순서로 정리됩니다.</div>';
+    return;
+  }
+  const days = [];
+  for (const r of list){ const last = days[days.length-1]; if (last && last.date === r.date) last.items.push(r); else days.push({date:r.date, items:[r]}); }
+  $('#list').innerHTML = days.map(d => {
+    const sum = d.items.reduce((s,r) => s + Number(r.amount), 0);
+    return `<section class="day"><header><h3>${esc(dlabel(d.date))}</h3><span>${d.items.length}건 · <b class="num">${won(sum)}원</b></span></header><ol>${
+      d.items.map(r => `<li class="row"><time class="num">${esc(r.time)}</time><div class="mid"><b>${esc(r.place)}</b><span>${esc(r.desc)}</span>${r.by ? `<small>입력: ${esc(r.by)}</small>` : ''}</div><strong class="amt num">${won(Number(r.amount))}원</strong><div class="act">${r.hasPhoto ? `<button type="button" class="ph" data-p="${esc(r.id)}">사진</button>` : ''}<button type="button" data-e="${esc(r.id)}">수정</button><button type="button" data-d="${esc(r.id)}" class="${sureId===r.id?'sure':''}">${sureId===r.id?'정말 삭제?':'삭제'}</button></div></li>`).join('')
+    }</ol></section>`;
+  }).join('');
+}
+function apply(data){
+  if (!data) return;
+  rows = Array.isArray(data.rows) ? data.rows : [];
+  if (data.budget > 0) budget = Number(data.budget);
+  render();
+}
+
+/* ---------- 저장소: 서버(구글 시트) / 미리보기(이 기기) ---------- */
+function loadLocal(){ try { const j = JSON.parse(localStorage.getItem(LS) || '{}'); rows = Array.isArray(j.rows) ? j.rows : []; if (j.budget > 0) budget = j.budget; } catch { rows = []; } }
+function saveLocal(){ try { localStorage.setItem(LS, JSON.stringify({rows, budget})); } catch {} }
+
+/* photo: undefined = 그대로, null = 사진 빼기, 문자열 = 새 사진 */
+async function saveRow(body, id, photo){
+  if (SERVER){
+    const ref = id ? doc(rCol(), id) : doc(rCol());
+    const old = id ? rows.find(r => r.id === id) : null;
+    body.created = old?.created || Date.now();
+    body.hasPhoto = !!old?.hasPhoto;
+    if (typeof photo === 'string'){ await setDoc(pRef(ref.id), {src: photo}); body.hasPhoto = true; photoCache[ref.id] = photo; }
+    else if (photo === null){ if (id) await deleteDoc(pRef(ref.id)); body.hasPhoto = false; delete photoCache[ref.id]; }
+    await setDoc(ref, body);
+  } else {
+    const old = id ? rows.find(r => r.id === id) : null;
+    body.hasPhoto = !!old?.hasPhoto;
+    if (typeof photo === 'string'){ body.photo = photo; body.hasPhoto = true; }
+    else if (photo === null){ body.hasPhoto = false; }
+    else if (old?.photo){ body.photo = old.photo; }
+    body.created = old?.created || Date.now();
+    if (id){ const i = rows.findIndex(r => r.id === id); if (i >= 0) rows[i] = {id, ...body}; delete photoCache[id]; }
+    else rows.push({id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2,6), ...body});
+    saveLocal(); render();
+  }
+}
+async function delRow(id){
+  delete photoCache[id];
+  if (SERVER){ const r = rows.find(x => x.id === id); await deleteDoc(doc(rCol(), id)); if (r?.hasPhoto){ try { await deleteDoc(pRef(id)); } catch {} } }
+  else { rows = rows.filter(x => x.id !== id); saveLocal(); render(); }
+}
+async function saveBudget(v){
+  if (SERVER) await setDoc(gRef(), {budget: v}, {merge: true});
+  else { budget = v; saveLocal(); render(); }
+}
+/* ---------- 영수증 사진 ---------- */
+const okSrc = s => typeof s === 'string' && s.length < 900000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s);
+async function loadPhotos(ids){
+  const need = ids.filter(id => !photoCache[id]);
+  if (need.length){
+    if (SERVER){
+      await Promise.all(need.map(async id => { try { const snap = await getDoc(pRef(id)); const v = snap.exists() ? snap.data().src : null; if (okSrc(v)) photoCache[id] = v; } catch {} }));
+    } else need.forEach(id => { const s = rows.find(r => r.id === id)?.photo; if (okSrc(s)) photoCache[id] = s; });
+  }
+  return photoCache;
+}
+const getPhoto = async id => (await loadPhotos([id]))[id] || null;
+async function compress(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    let max = 1600, q = 0.72, out = '';
+    for (let k = 0; k < 10; k++){
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      out = c.toDataURL('image/jpeg', q);
+      if (out.length <= 300000) return out;
+      if (q > 0.5) q -= 0.1; else max = Math.round(max * 0.8);
+    }
+    return null;
+  } finally { URL.revokeObjectURL(url); }
+}
+function showPrev(src){
+  const p = $('#prev');
+  if (src){ p.querySelector('img').src = src; p.style.display = 'flex'; }
+  else { p.querySelector('img').removeAttribute('src'); p.style.display = 'none'; }
+}
+$('#photo').addEventListener('change', async e => {
+  const f = e.target.files?.[0]; if (!f) return;
+  const m = $('#photoMsg'); m.textContent = '사진 줄이는 중…';
+  try { const s = await compress(f); if (!s) throw 0; photoNew = s; showPrev(s); m.textContent = `첨부됨 · 약 ${Math.round(s.length * 0.75 / 1024)}KB`; }
+  catch { m.textContent = '이 사진은 열 수 없어요. JPG·PNG로 다시 찍어 주세요.'; }
+  e.target.value = '';
+});
+$('#photoDel').addEventListener('click', () => { photoNew = null; showPrev(null); $('#photoMsg').textContent = '사진을 뺐어요. 저장하면 반영됩니다.'; });
+
+const lb = $('#lb');
+async function openPhoto(id){
+  const im = lb.querySelector('img'); im.hidden = true; $('#lbMsg').textContent = '불러오는 중…'; $('#lbMsg').hidden = false;
+  lb.classList.add('on'); $('#lbClose').focus();
+  try { const s = await getPhoto(id); if (s){ im.src = s; im.hidden = false; $('#lbMsg').hidden = true; } else $('#lbMsg').textContent = '사진을 찾을 수 없어요.'; }
+  catch { $('#lbMsg').textContent = '사진을 불러오지 못했어요.'; }
+}
+const closeLb = () => lb.classList.remove('on');
+$('#lbClose').addEventListener('click', closeLb);
+lb.addEventListener('click', e => { if (e.target === lb) closeLb(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLb(); });
+
+/* ---------- 입력 폼 ---------- */
+const amt = $('#amount');
+amt.addEventListener('input', () => { const n = digits(amt.value); amt.value = n ? won(n) : ''; });
+$('#date').value = today();
+try { $('#by').value = localStorage.getItem('receipt-ledger-name') || ''; } catch {}
+
+function msg(t, err){ const m = $('#formMsg'); m.textContent = t; m.className = err ? 'err' : ''; }
+function resetForm(keepDate){
+  const d = $('#date').value, by = $('#by').value;
+  $('#entry').reset(); $('#date').value = keepDate ? d : today(); $('#by').value = by;
+  photoNew = undefined; showPrev(null); $('#photoMsg').textContent = '글자가 읽히는 크기로 자동으로 줄여서 저장해요.';
+  editId = null; $('#formTitle').textContent = '영수증 입력'; $('#submitBtn').textContent = '추가하기'; $('#cancelEdit').hidden = true;
+}
+
+$('#entry').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = {
+    date: $('#date').value, time: $('#time').value,
+    place: $('#place').value.trim(), amount: digits(amt.value), desc: $('#desc').value.trim(), by: $('#by').value.trim()
+  };
+  const miss = [!body.date && '일자', !body.time && '구매시간', !body.place && '사용처', !body.amount && '사용금액', !body.desc && '사용내역'].filter(Boolean);
+  if (miss.length){ msg(miss.join(', ') + '을(를) 입력해 주세요.', true); return; }
+  try { localStorage.setItem('receipt-ledger-name', body.by); } catch {}
+  const btn = $('#submitBtn'); btn.disabled = true;
+  msg(photoNew ? '사진과 함께 저장하는 중…' : '저장하는 중…');
+  try {
+    const wasEdit = !!editId;
+    await saveRow(body, editId, photoNew);
+    msg(wasEdit ? '수정했어요.' : `추가했어요 · ${dshort(body.date)} ${body.time} ${won(body.amount)}원`);
+    resetForm(true); $('#place').focus();
+  } catch (err){ msg(errText(err), true); }
+  btn.disabled = false;
+});
+$('#cancelEdit').addEventListener('click', () => { resetForm(false); msg(''); });
+
+$('#list').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.p){ openPhoto(b.dataset.p); return; }
+  if (b.dataset.e){
+    const r = rows.find(x => x.id === b.dataset.e); if (!r) return;
+    editId = r.id; sureId = null;
+    $('#date').value = r.date; $('#time').value = r.time; $('#place').value = r.place || '';
+    amt.value = won(Number(r.amount)); $('#desc').value = r.desc || '';
+    photoNew = undefined; showPrev(null); $('#photoMsg').textContent = r.hasPhoto ? '첨부된 사진 불러오는 중…' : '첨부된 사진이 없어요.';
+    if (r.hasPhoto) getPhoto(r.id).then(s => { if (editId === r.id && photoNew === undefined){ showPrev(s); $('#photoMsg').textContent = s ? '첨부된 사진 · 새로 고르면 바뀌어요.' : '사진을 불러오지 못했어요.'; } }).catch(() => {});
+    $('#formTitle').textContent = '영수증 수정'; $('#submitBtn').textContent = '수정 저장'; $('#cancelEdit').hidden = false;
+    msg(''); $('#entry').scrollIntoView({behavior:'smooth', block:'start'}); $('#place').focus({preventScroll:true});
+  } else if (b.dataset.d){
+    const id = b.dataset.d;
+    if (sureId !== id){ sureId = id; render(); setTimeout(() => { if (sureId === id){ sureId = null; render(); } }, 4000); return; }
+    sureId = null;
+    try { await delRow(id); if (editId === id) resetForm(false); } catch (err){ msg(errText(err), true); render(); }
+  }
+});
+
+/* ---------- 예산 수정 ---------- */
+$('#editBudget').addEventListener('click', () => { $('#budgetEdit').style.display = 'flex'; $('#budgetIn').value = won(budget); $('#budgetIn').focus(); });
+$('#budgetCancel').addEventListener('click', () => { $('#budgetEdit').style.display = 'none'; });
+$('#budgetIn').addEventListener('input', e => { const n = digits(e.target.value); e.target.value = n ? won(n) : ''; });
+$('#budgetEdit').addEventListener('submit', async e => {
+  e.preventDefault(); const v = digits($('#budgetIn').value); if (!v) return;
+  try { await saveBudget(v); $('#budgetEdit').style.display = 'none'; } catch (err){ setStatus(errText(err)); }
+});
+
+/* ---------- 복사 ---------- */
+const flat = s => String(s ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+function tableText(){
+  const head = ['일자(구매시간)', '사용처', '사용금액', '사용내역'].join('\t');
+  return [head, ...sorted().map(r => [`${dshort(r.date)} ${r.time}`, flat(r.place), Number(r.amount), flat(r.desc)].join('\t'))].join('\n');
+}
+function plainText(){
+  const list = sorted(); if (!list.length) return '';
+  const out = []; let cur = null, sum = 0;
+  const close = () => { if (cur) out.push(`  일계 ${won(sum)}원`, ''); };
+  for (const r of list){
+    if (r.date !== cur){ close(); cur = r.date; sum = 0; out.push(`[${dlabel(r.date)}]`); }
+    out.push(`${dshort(r.date)} ${r.time} | ${flat(r.place)} | ${won(Number(r.amount))}원 | ${flat(r.desc)}`); sum += Number(r.amount);
+  }
+  close();
+  const used = list.reduce((s,r) => s + Number(r.amount), 0);
+  out.push(`총 예산 ${won(budget)}원 / 사용 합계 ${won(used)}원 / 남은 예산 ${won(budget - used)}원 (${list.length}건)`);
+  return out.join('\n');
+}
+async function doCopy(text, label){
+  const m = $('#copyMsg'), o = $('#out');
+  if (!sorted().length){ m.style.color = 'var(--mute)'; m.textContent = '복사할 내역이 아직 없어요.'; return; }
+  $('#hwpArea').style.display = 'none';
+  try { await navigator.clipboard.writeText(text); o.style.display = 'none'; m.style.color = ''; m.textContent = `${label} 복사했어요. 붙여넣기 하면 됩니다.`; }
+  catch { o.value = text; o.style.display = 'block'; o.focus(); o.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    m.style.color = ok ? '' : 'var(--mute)'; m.textContent = ok ? `${label} 복사했어요.` : '아래 내용이 선택되어 있어요. Ctrl+C(⌘+C)로 복사하세요.'; }
+}
+$('#copyTable').addEventListener('click', () => doCopy(tableText(), '엑셀·구글시트에 맞게 칸을 나눠'));
+$('#copyText').addEventListener('click', () => doCopy(plainText(), '날짜별 텍스트로'));
+
+/* 한글(HWP)·워드에 붙여넣을 표: 텍스트 + 사진 */
+async function hwpHtml(){
+  const list = sorted();
+  const pics = await loadPhotos(list.filter(r => r.hasPhoto).map(r => r.id)).catch(() => photoCache);
+  const td = 'style="border:1px solid #000;padding:6px;vertical-align:middle;font-size:10pt"';
+  const th = 'style="border:1px solid #000;padding:6px;background:#e7e6e6;font-size:10pt;font-weight:bold;text-align:center"';
+  const used = list.reduce((s,r) => s + Number(r.amount), 0);
+  let body = '', cur = null, sum = 0;
+  const close = () => { if (cur) body += `<tr><td ${td} colspan="2" align="right"><b>${esc(dlabel(cur))} 일계</b></td><td ${td} align="right"><b>${won(sum)}원</b></td><td ${td} colspan="2"></td></tr>`; };
+  for (const r of list){
+    if (r.date !== cur){ close(); cur = r.date; sum = 0; }
+    sum += Number(r.amount);
+    const img = okSrc(pics[r.id]) ? `<img src="${pics[r.id]}" width="200" alt="영수증">` : '';
+    body += `<tr><td ${td} align="center">${esc(dshort(r.date))} ${esc(r.time)}</td><td ${td}>${esc(r.place)}</td><td ${td} align="right">${won(Number(r.amount))}원</td><td ${td}>${esc(r.desc)}</td><td ${td} align="center">${img}</td></tr>`;
+  }
+  close();
+  body += `<tr><td ${td} colspan="2" align="right"><b>사용 합계</b></td><td ${td} align="right"><b>${won(used)}원</b></td><td ${td} colspan="2">총 예산 ${won(budget)}원 · 남은 예산 ${won(budget - used)}원 (${list.length}건)</td></tr>`;
+  return `<table style="border-collapse:collapse" border="1" cellpadding="6"><thead><tr><th ${th}>일자(구매시간)</th><th ${th}>사용처</th><th ${th}>사용금액</th><th ${th}>사용내역</th><th ${th}>영수증 사진</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+$('#copyHwp').addEventListener('click', async () => {
+  const m = $('#copyMsg'), area = $('#hwpArea');
+  if (!sorted().length){ m.style.color = 'var(--mute)'; m.textContent = '복사할 내역이 아직 없어요.'; return; }
+  m.style.color = 'var(--mute)'; m.textContent = '사진을 모으는 중…'; $('#out').style.display = 'none';
+  const htmlP = hwpHtml();
+  try {
+    if (!window.ClipboardItem || !navigator.clipboard?.write) throw 0;
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html': htmlP.then(h => new Blob([`<html><body>${h}</body></html>`], {type: 'text/html'})),
+      'text/plain': Promise.resolve(new Blob([plainText()], {type: 'text/plain'}))
+    })]);
+    area.style.display = 'none';
+    m.style.color = ''; m.textContent = '사진 포함 표를 복사했어요. 한글 문서에서 Ctrl+V(⌘+V) 하세요.';
+  } catch {
+    area.innerHTML = await htmlP; area.style.display = 'block';
+    const rg = document.createRange(); rg.selectNodeContents(area);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+    let ok = false; try { ok = document.execCommand('copy'); } catch {}
+    m.style.color = ok ? '' : 'var(--mute)';
+    m.textContent = ok ? '사진 포함 표를 복사했어요. 한글 문서에서 Ctrl+V(⌘+V) 하세요.' : '아래 표가 선택되어 있어요. Ctrl+C(⌘+C)로 복사한 뒤 한글에 붙여넣으세요.';
+  }
+});
+
+/* ---------- 장부 연결(장부 코드) ---------- */
+const cleanCode = c => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+const shareUrl = () => location.origin + location.pathname + '#' + code;
+let unsubs = [];
+function connect(c){
+  unsubs.forEach(u => u()); unsubs = [];
+  code = c; rows = []; render();
+  try { localStorage.setItem('receipt-ledger-code', c); } catch {}
+  if (location.hash.slice(1) !== c) history.replaceState(null, '', '#' + c);
+  $('#gate').classList.remove('on');
+  setStatus('장부 불러오는 중…');
+  const timer = setTimeout(() => setStatus('응답이 늦어요. 인터넷 연결을 확인해 주세요.'), 10000);
+  unsubs.push(onSnapshot(rCol(), snap => {
+    clearTimeout(timer);
+    rows = snap.docs.map(d => ({id: d.id, ...d.data()}));
+    setStatus(`함께 쓰는 장부 · 코드 ${code}`);
+    render();
+  }, () => { clearTimeout(timer); setStatus('장부를 불러오지 못했어요. 코드를 확인해 주세요.'); }));
+  unsubs.push(onSnapshot(gRef(), s => { const v = s.exists() ? Number(s.data().budget) : 0; budget = v > 0 ? v : DEFAULT_BUDGET; render(); }, () => {}));
+}
+function openGate(t){ $('#gate').classList.add('on'); $('#gateMsg').textContent = t || ''; }
+$('#gateNew').addEventListener('click', async () => {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const a = new Uint32Array(10); crypto.getRandomValues(a);
+  const c = [...a].map(n => abc[n % abc.length]).join('');
+  $('#gateNew').disabled = true;
+  try { await setDoc(doc(fs, 'receiptGroups', c), {budget: DEFAULT_BUDGET, created: Date.now()}); connect(c); }
+  catch { $('#gateMsg').textContent = '장부를 만들지 못했어요. 인터넷 연결을 확인해 주세요.'; }
+  $('#gateNew').disabled = false;
+});
+$('#gateJoin').addEventListener('submit', async e => {
+  e.preventDefault();
+  const c = cleanCode($('#gateCode').value);
+  if (c.length < 8){ $('#gateMsg').textContent = '장부 코드는 8자리 이상이에요.'; return; }
+  try { const s = await getDoc(doc(fs, 'receiptGroups', c)); if (!s.exists()){ $('#gateMsg').textContent = '그런 코드의 장부가 없어요.'; return; } connect(c); }
+  catch { $('#gateMsg').textContent = '연결하지 못했어요. 인터넷 연결을 확인해 주세요.'; }
+});
+$('#shareLink').addEventListener('click', async () => {
+  const m = $('#copyMsg');
+  if (!SERVER || !code){ m.style.color = 'var(--mute)'; m.textContent = '미리보기 모드라 공유 링크가 없어요.'; return; }
+  try { await navigator.clipboard.writeText(shareUrl()); m.style.color = ''; m.textContent = '공유 링크를 복사했어요. 단톡방에 붙여넣으세요.'; }
+  catch { const o = $('#out'); o.value = shareUrl(); o.style.display = 'block'; o.select(); m.style.color = 'var(--mute)'; m.textContent = '아래 링크를 복사해서 보내세요.'; }
+  m.scrollIntoView({block: 'nearest'});
+});
+window.addEventListener('hashchange', () => { const c = cleanCode(location.hash.slice(1)); if (SERVER && c.length >= 8 && c !== code) connect(c); });
+
+/* ---------- 시작 ---------- */
+render();
+if (SERVER){
+  fs = getFirestore(initializeApp(FIREBASE_CONFIG));
+  let c = cleanCode(location.hash.slice(1));
+  if (c.length < 8){ try { c = cleanCode(localStorage.getItem('receipt-ledger-code')); } catch {} }
+  if (c.length >= 8) connect(c); else openGate();
+} else {
+  loadLocal(); render();
+  setStatus('미리보기 모드 · 이 기기에만 저장돼요.');
+}
+
+</script>
+</body>
+</html>
